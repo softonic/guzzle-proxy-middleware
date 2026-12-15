@@ -3,6 +3,7 @@
 namespace Softonic\Proxy\Guzzle\Middleware\Repositories;
 
 use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
@@ -49,24 +50,54 @@ class SslPrivateProxyTest extends TestCase
     /**
      * @test
      */
-    public function whenProxyIsUnavailableDueToAnExceptionItShouldThrowAnExceptionWithoutTheApiKey()
+    public function whenProxyIsUnavailableDueToAnHttpErrorItShouldThrowAnExceptionWithoutTheApiKey()
     {
-        $requestException = new RequestException(
-            'Server error: `GET ' . self::LIST_URL . '` resulted in a `503 Service Unavailable` response',
-            new Request('GET', self::LIST_URL)
-        );
         $this->client->shouldReceive('get')
             ->once()
             ->with(self::LIST_URL)
-            ->andThrow($requestException);
+            ->andThrow(new RequestException(
+                'Server error: `GET ' . self::LIST_URL . '` resulted in a `503 Service Unavailable` response',
+                new Request('GET', self::LIST_URL),
+                new Response(503)
+            ));
 
         try {
             $this->sslPrivateProxy->get();
             $this->fail('ProxiesNotAvailable was not thrown');
         } catch (ProxiesNotAvailable $e) {
-            $this->assertSame('Could not fetch the proxy list', $e->getMessage());
+            $this->assertSame(
+                'Could not fetch the proxy list: Server error: `GET https://www.sslprivateproxy.com/api/v1/[REDACTED]'
+                . '/listproxies/` resulted in a `503 Service Unavailable` response',
+                $e->getMessage()
+            );
             $this->assertStringNotContainsString(self::FAKE_API_KEY, $e->getMessage());
-            $this->assertSame($requestException, $e->getPrevious());
+            $this->assertSame(503, $e->getCode());
+            $this->assertNull($e->getPrevious());
+        }
+    }
+
+    /**
+     * @test
+     */
+    public function whenProxyIsUnavailableDueToAConnectionErrorItShouldThrowAnExceptionWithoutTheApiKey()
+    {
+        $this->client->shouldReceive('get')
+            ->once()
+            ->with(self::LIST_URL)
+            ->andThrow(new ConnectException(
+                'cURL error 28: Operation timed out after 5000 milliseconds (see https://curl.haxx.se/libcurl/c/libcurl-errors.html) for ' . self::LIST_URL,
+                new Request('GET', self::LIST_URL)
+            ));
+
+        try {
+            $this->sslPrivateProxy->get();
+            $this->fail('ProxiesNotAvailable was not thrown');
+        } catch (ProxiesNotAvailable $e) {
+            $this->assertStringContainsString('cURL error 28: Operation timed out', $e->getMessage());
+            $this->assertStringContainsString('https://www.sslprivateproxy.com/api/v1/[REDACTED]/listproxies/', $e->getMessage());
+            $this->assertStringNotContainsString(self::FAKE_API_KEY, $e->getMessage());
+            $this->assertSame(0, $e->getCode());
+            $this->assertNull($e->getPrevious());
         }
     }
 

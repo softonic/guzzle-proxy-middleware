@@ -37,7 +37,7 @@ class ProxyBonanzaTest extends TestCase
         $client  = new GuzzleClient(['handler' => $handler]);
 
         $this->expectException(ProxiesNotAvailable::class);
-        $this->expectExceptionMessage('Could not fetch the proxy list');
+        $this->expectExceptionMessage('Could not fetch the proxy list: Error communicating with the server');
 
         $proxy = new ProxyBonanza($client, $mockCache, '1234', 'ABCD');
         $proxy->get();
