@@ -14,6 +14,10 @@ use Softonic\Proxy\Guzzle\Middleware\Exceptions\ProxiesNotAvailable;
 
 class SslPrivateProxyTest extends TestCase
 {
+    private const FAKE_API_KEY = 'fake-api-key-0000';
+
+    private const LIST_URL = 'https://www.sslprivateproxy.com/api/v1/fake-api-key-0000/listproxies/';
+
     private GuzzleClient $client;
 
     private SslPrivateProxy $sslPrivateProxy;
@@ -39,23 +43,31 @@ class SslPrivateProxyTest extends TestCase
         $cache->shouldReceive('save');
 
 
-        $this->sslPrivateProxy = new SslPrivateProxy($this->client, $cache, 'apikey');
+        $this->sslPrivateProxy = new SslPrivateProxy($this->client, $cache, self::FAKE_API_KEY);
     }
 
     /**
      * @test
      */
-    public function whenProxyIsUnavailableDueToAnExceptionItShouldThrowAnException()
+    public function whenProxyIsUnavailableDueToAnExceptionItShouldThrowAnExceptionWithoutTheApiKey()
     {
+        $requestException = new RequestException(
+            'Server error: `GET ' . self::LIST_URL . '` resulted in a `503 Service Unavailable` response',
+            new Request('GET', self::LIST_URL)
+        );
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
-            ->andThrow(new RequestException('Error communicating with the server', new Request('GET', 'test')));
+            ->with(self::LIST_URL)
+            ->andThrow($requestException);
 
-        $this->expectException(ProxiesNotAvailable::class);
-        $this->expectExceptionMessage('Error communicating with the server');
-
-        $this->sslPrivateProxy->get();
+        try {
+            $this->sslPrivateProxy->get();
+            $this->fail('ProxiesNotAvailable was not thrown');
+        } catch (ProxiesNotAvailable $e) {
+            $this->assertSame('Could not fetch the proxy list', $e->getMessage());
+            $this->assertStringNotContainsString(self::FAKE_API_KEY, $e->getMessage());
+            $this->assertSame($requestException, $e->getPrevious());
+        }
     }
 
     /**
@@ -65,7 +77,7 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], ''));
 
         $this->expectException(ProxiesNotAvailable::class);
@@ -81,7 +93,7 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], 'ip:port:user:pass'));
 
         $result = $this->sslPrivateProxy->get();
@@ -96,7 +108,7 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], "1.2.3.4:8080:user:pass\r\n\r\n5.6.7.8:8080:user2:pass2\r\n"));
 
         $result = $this->sslPrivateProxy->get();
@@ -111,13 +123,11 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], 'body{margin:0;padding:0;font-family:x;background:#fff}'));
 
         $this->expectException(ProxiesNotAvailable::class);
-        $this->expectExceptionMessage(
-            'Unexpected proxy list line "body{margin:0;padding:0;font-family:x;background:#fff}"'
-        );
+        $this->expectExceptionMessage('Unexpected proxy list line 1 with 5 fields');
 
         $this->sslPrivateProxy->get();
     }
@@ -129,11 +139,11 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], "<!DOCTYPE html>\n<html>Too many requests</html>"));
 
         $this->expectException(ProxiesNotAvailable::class);
-        $this->expectExceptionMessage('Unexpected proxy list line "<!DOCTYPE html>"');
+        $this->expectExceptionMessage('Unexpected proxy list line 1 with 1 fields');
 
         $this->sslPrivateProxy->get();
     }
@@ -145,12 +155,32 @@ class SslPrivateProxyTest extends TestCase
     {
         $this->client->shouldReceive('get')
             ->once()
-            ->with('https://www.sslprivateproxy.com/api/v1/apikey/listproxies/')
+            ->with(self::LIST_URL)
             ->andReturn(new Response(200, [], "ip:port:user:pass\nip:port:user"));
 
         $this->expectException(ProxiesNotAvailable::class);
-        $this->expectExceptionMessage('Unexpected proxy list line "ip:port:user"');
+        $this->expectExceptionMessage('Unexpected proxy list line 2 with 3 fields');
 
         $this->sslPrivateProxy->get();
+    }
+
+    /**
+     * @test
+     */
+    public function whenProxyListHasAMalformedLineItShouldNotExposeItsCredentials()
+    {
+        $this->client->shouldReceive('get')
+            ->once()
+            ->with(self::LIST_URL)
+            ->andReturn(new Response(200, [], '192.0.2.1:8080:fake-user:fake-password:extra'));
+
+        try {
+            $this->sslPrivateProxy->get();
+            $this->fail('ProxiesNotAvailable was not thrown');
+        } catch (ProxiesNotAvailable $e) {
+            $this->assertSame('Unexpected proxy list line 1 with 5 fields', $e->getMessage());
+            $this->assertStringNotContainsString('fake-user', $e->getMessage());
+            $this->assertStringNotContainsString('fake-password', $e->getMessage());
+        }
     }
 }

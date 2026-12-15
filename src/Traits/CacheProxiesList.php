@@ -22,8 +22,11 @@ trait CacheProxiesList
             }
 
             return $proxiesList[random_int(0, count($proxiesList) - 1)];
+        } catch (ProxiesNotAvailable $e) {
+            throw $e;
         } catch (Exception $e) {
-            throw new ProxiesNotAvailable($e->getMessage(), 0, $e);
+            // The original message may carry the request URL, which can include the provider API key.
+            throw new ProxiesNotAvailable('Could not fetch the proxy list', 0, $e);
         }
     }
 }

@@ -50,13 +50,14 @@ class SslPrivateProxy implements ProxyInterface
         $proxiesData = explode("\n", $responseContent);
 
         $proxiesList = [];
-        foreach ($proxiesData as $proxyData) {
+        foreach ($proxiesData as $index => $proxyData) {
             $proxyData = trim($proxyData);
             if (!empty($proxyData)) {
                 $proxyParts = explode(':', $proxyData);
                 if (count($proxyParts) !== 4) {
+                    // The line content is left out because a proxy line carries its credentials.
                     throw new ProxiesNotAvailable(
-                        sprintf('Unexpected proxy list line "%s"', mb_substr($proxyData, 0, 100))
+                        sprintf('Unexpected proxy list line %d with %d fields', $index + 1, count($proxyParts))
                     );
                 }
                 list($ip, $port, $username, $password) = $proxyParts;
